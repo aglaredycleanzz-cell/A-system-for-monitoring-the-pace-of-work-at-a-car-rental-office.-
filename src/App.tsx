@@ -137,7 +137,6 @@ function App() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "archived" })
     }).then(async (response) => {
-      const result = await response.json();
       if (!response.ok) throw new Error("تعذرت أرشفة السيارة.");
       setVehicles((current) => current.filter((item) => item.id !== vehicle.id));
       setVehiclesError("");
