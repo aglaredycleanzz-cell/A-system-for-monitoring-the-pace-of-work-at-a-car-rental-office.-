@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity, Bell, CalendarClock, CarFront, CheckCircle2, ChevronLeft,
   ClipboardList, Clock3, FileText, Gauge, LayoutDashboard, Menu,
@@ -6,15 +6,7 @@ import {
 } from "lucide-react";
 
 type VehicleStatus = "متاحة" | "مؤجرة" | "صيانة";
-type Vehicle = { id: number; plate: string; name: string; status: VehicleStatus; km: number; due: string };
-
-const initialVehicles: Vehicle[] = [
-  { id: 1, plate: "م س 1234", name: "شانجان السفن 2024", status: "مؤجرة", km: 18420, due: "تسليم اليوم" },
-  { id: 2, plate: "م س 2187", name: "جيلي إمجراند 2023", status: "متاحة", km: 26310, due: "—" },
-  { id: 3, plate: "م س 3091", name: "إم جي 5 2024", status: "صيانة", km: 30150, due: "موعد صيانة" },
-  { id: 4, plate: "م س 4420", name: "شانجان إيدو 2024", status: "مؤجرة", km: 12100, due: "استلام غداً" },
-  { id: 5, plate: "م س 5176", name: "هافال جوليون 2023", status: "متاحة", km: 33780, due: "—" }
-];
+type Vehicle = { id: string; plate: string; name: string; status: VehicleStatus; km: number; due: string };
 
 const tasks = [
   { time: "09:00", title: "متابعة موعد تسليم السيارة", detail: "شانجان السفن · م س 1234", state: "مستحق الآن" },
@@ -25,10 +17,25 @@ const tasks = [
 function App() {
   const [active, setActive] = useState("نظرة عامة");
   const [query, setQuery] = useState("");
-  const [vehicles, setVehicles] = useState(initialVehicles);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);\n  const [vehiclesLoading, setVehiclesLoading] = useState(true);\n  const [vehiclesError, setVehiclesError] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [newPlate, setNewPlate] = useState("");
   const [newName, setNewName] = useState("");
+
+  useEffect(() => {
+    let mounted = true;
+    fetch("/api/vehicles").then(async (response) => {
+      if (!response.ok) throw new Error("تعذر تحميل السيارات من قاعدة البيانات.");
+      const result = await response.json();
+      return result.data as Array<{id:string;plateNumber:string;name:string;status:string;odometerKm:number|string;dueAt:string|null}>;
+    }).then((rows) => {
+      if (!mounted) return;
+      setVehicles(rows.map((row) => ({id:row.id,plate:row.plateNumber,name:row.name,status:row.status==="rented"?"مؤجرة":row.status==="maintenance"?"صيانة":"متاحة",km:Number(row.odometerKm),due:row.dueAt??"—"})));
+      setVehiclesError("");
+    }).catch((error:Error) => {if(mounted)setVehiclesError(error.message);})
+      .finally(() => {if(mounted)setVehiclesLoading(false);});
+    return () => {mounted=false;};
+  }, []);
 
   const filteredVehicles = useMemo(() => vehicles.filter((vehicle) =>
     [vehicle.name, vehicle.plate, vehicle.status].join(" ").toLowerCase().includes(query.toLowerCase())
@@ -41,13 +48,9 @@ function App() {
   function addVehicle(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!newPlate.trim() || !newName.trim()) return;
-    setVehicles((current) => [...current, {
-      id: Math.max(0, ...current.map((v) => v.id)) + 1,
-      plate: newPlate.trim(), name: newName.trim(), status: "متاحة", km: 0, due: "—"
-    }]);
-    setNewPlate("");
-    setNewName("");
-    setShowAdd(false);
+    fetch("/api/vehicles",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({plateNumber:newPlate.trim(),name:newName.trim(),odometerKm:0})})
+      .then(async(response)=>{const result=await response.json();if(!response.ok)throw new Error(response.status===409?"رقم اللوحة مسجل مسبقاً.":"تعذرت إضافة السيارة.");const row=result.data;setVehicles((current)=>[{id:row.id,plate:row.plateNumber,name:row.name,status:"متاحة",km:Number(row.odometerKm),due:row.dueAt??"—"},...current]);setNewPlate("");setNewName("");setShowAdd(false);})
+      .catch((error:Error)=>setVehiclesError(error.message));
   }
 
   const nav = [
@@ -89,8 +92,8 @@ function App() {
             <div className="panel fleet-panel">
               <div className="panel-heading"><div><h2>حالة الأسطول</h2><p>متابعة السيارات المسجلة وحالتها الحالية</p></div><button className="text-button" onClick={() => setActive("السيارات")}>عرض الكل <ChevronLeft size={15}/></button></div>
               <div className="table-tools"><div className="search-box"><Search size={16}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن سيارة أو لوحة..." /></div><span className="muted-count">{filteredVehicles.length} سيارات</span></div>
-              <div className="table-wrap"><table><thead><tr><th>السيارة</th><th>رقم اللوحة</th><th>الحالة</th><th>قراءة العداد</th><th>المتابعة</th></tr></thead><tbody>{filteredVehicles.map((v) => <tr key={v.id}><td><div className="vehicle-name"><div className="car-icon"><CarFront size={18}/></div><strong>{v.name}</strong></div></td><td className="plate">{v.plate}</td><td><Status status={v.status}/></td><td>{v.km.toLocaleString("en-US")} كم</td><td className="due-cell">{v.due}</td></tr>)}</tbody></table>{filteredVehicles.length === 0 && <div className="empty-state">لا توجد نتائج مطابقة للبحث.</div>}</div>
-              <div className="demo-note">بيانات توضيحية أولية — لم يتم ربط قاعدة البيانات بعد.</div>
+              {vehiclesLoading && <div className="empty-state">جارٍ تحميل السيارات من قاعدة البيانات...</div>}{vehiclesError && <div className="empty-state">{vehiclesError}</div>}<div className="table-wrap"><table><thead><tr><th>السيارة</th><th>رقم اللوحة</th><th>الحالة</th><th>قراءة العداد</th><th>المتابعة</th></tr></thead><tbody>{filteredVehicles.map((v) => <tr key={v.id}><td><div className="vehicle-name"><div className="car-icon"><CarFront size={18}/></div><strong>{v.name}</strong></div></td><td className="plate">{v.plate}</td><td><Status status={v.status}/></td><td>{v.km.toLocaleString("en-US")} كم</td><td className="due-cell">{v.due}</td></tr>)}</tbody></table>{filteredVehicles.length === 0 && <div className="empty-state">لا توجد نتائج مطابقة للبحث.</div>}</div>
+              <div className="demo-note">بيانات السيارات تُقرأ وتُحفظ عبر API في PostgreSQL.</div>
             </div>
 
             <div className="panel tasks-panel">
@@ -108,7 +111,7 @@ function App() {
         </div>
       </main>
 
-      {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><form className="modal" onSubmit={addVehicle} onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>إضافة سيارة للأسطول</h2><p>أدخل البيانات الأساسية كبداية.</p></div><button type="button" className="close-button" onClick={() => setShowAdd(false)}>×</button></div><label>اسم السيارة وطرازها<input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="مثال: تويوتا كورولا 2025" required/></label><label>رقم اللوحة<input value={newPlate} onChange={(e) => setNewPlate(e.target.value)} placeholder="مثال: م س 1234" required/></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-button" type="submit"><Plus size={16}/> إضافة السيارة</button></div><small className="modal-note">سيتم حفظها مؤقتاً في واجهة العرض فقط إلى حين ربط قاعدة البيانات.</small></form></div>}
+      {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><form className="modal" onSubmit={addVehicle} onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>إضافة سيارة للأسطول</h2><p>أدخل البيانات الأساسية كبداية.</p></div><button type="button" className="close-button" onClick={() => setShowAdd(false)}>×</button></div><label>اسم السيارة وطرازها<input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="مثال: تويوتا كورولا 2025" required/></label><label>رقم اللوحة<input value={newPlate} onChange={(e) => setNewPlate(e.target.value)} placeholder="مثال: م س 1234" required/></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-button" type="submit"><Plus size={16}/> إضافة السيارة</button></div><small className="modal-note">سيتم حفظ السيارة في PostgreSQL عبر واجهة API.</small></form></div>}
     </div>
   );
 }
