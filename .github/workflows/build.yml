@@ -36,8 +36,6 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: PostgreSQL migration and CRUD integration test
-        run: npm run test:db
       - name: API and PostgreSQL integration tests
         run: npm run test:db
       - name: TypeScript check
