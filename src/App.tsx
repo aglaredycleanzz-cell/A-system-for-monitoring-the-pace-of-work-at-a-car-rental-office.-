@@ -17,7 +17,9 @@ const tasks = [
 function App() {
   const [active, setActive] = useState("نظرة عامة");
   const [query, setQuery] = useState("");
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);\n  const [vehiclesLoading, setVehiclesLoading] = useState(true);\n  const [vehiclesError, setVehiclesError] = useState("");
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehiclesLoading, setVehiclesLoading] = useState(true);
+  const [vehiclesError, setVehiclesError] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [newPlate, setNewPlate] = useState("");
   const [newName, setNewName] = useState("");
