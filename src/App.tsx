@@ -5,7 +5,7 @@ import {
   MessageCircle, Plus, Search, Settings, Users, Wrench, Pencil, Archive, Eye
 } from "lucide-react";
 
-type VehicleStatus = "متاحة" | "مؤجرة" | "صيانة";
+type VehicleStatus = "متاحة" | "مؤجرة" | "صيانة" | "مؤرشفة";
 type Vehicle = { id: string; plate: string; name: string; status: VehicleStatus; km: number; due: string; createdAt?: string; updatedAt?: string; archivedAt?: string | null };
 
 type ApiVehicle = {
@@ -31,7 +31,7 @@ function mapVehicle(row: ApiVehicle): Vehicle {
     id: row.id,
     plate: row.plateNumber,
     name: row.name,
-    status: row.status === "rented" ? "مؤجرة" : row.status === "maintenance" ? "صيانة" : "متاحة",
+    status: row.status === "rented" ? "مؤجرة" : row.status === "maintenance" ? "صيانة" : row.status === "archived" ? "مؤرشفة" : "متاحة",
     km: Number(row.odometerKm),
     due: row.dueAt ?? "—",
     createdAt: row.createdAt,
@@ -91,10 +91,6 @@ function App() {
         setArchivedLoading(false);
       }
     }
-  }
-
-  function refreshArchivedRecord(vehicleId: string) {
-    setArchivedVehicles((current) => current.filter((vehicle) => vehicle.id !== vehicleId));
   }
 
   const filteredVehicles = useMemo(() => vehicles.filter((vehicle) =>
@@ -169,7 +165,9 @@ function App() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "archived" })
     }).then(async (response) => {
+      const result = await response.json();
       if (!response.ok) throw new Error("تعذرت أرشفة السيارة.");
+      setArchivedVehicles((current) => [result.data as ApiVehicle, ...current.filter((item) => item.id !== vehicle.id)]);
       setVehicles((current) => current.filter((item) => item.id !== vehicle.id));
       setVehiclesError("");
     }).catch((error: Error) => setVehiclesError(error.message));
@@ -239,7 +237,7 @@ function App() {
 
       {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><form className="modal" onSubmit={addVehicle} onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>إضافة سيارة للأسطول</h2><p>أدخل البيانات الأساسية كبداية.</p></div><button type="button" className="close-button" onClick={() => setShowAdd(false)}>×</button></div><label>اسم السيارة وطرازها<input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="مثال: تويوتا كورولا 2025" required/></label><label>رقم اللوحة<input value={newPlate} onChange={(e) => setNewPlate(e.target.value)} placeholder="مثال: م س 1234" required/></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-button" type="submit"><Plus size={16}/> إضافة السيارة</button></div><small className="modal-note">سيتم حفظ السيارة في PostgreSQL عبر واجهة API.</small></form></div>}
 
-      {selectedVehicle && <div className="modal-backdrop" onClick={() => setSelectedVehicle(null)}><section className="modal detail-modal" onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>تفاصيل السيارة</h2><p>{selectedVehicle.name} · {selectedVehicle.plate}</p></div><button type="button" className="close-button" onClick={() => setSelectedVehicle(null)}>×</button></div><div className="detail-grid"><div><small>الحالة</small><strong>{selectedVehicle.status}</strong></div><div><small>قراءة العداد</small><strong>{selectedVehicle.km.toLocaleString("en-US")} كم</strong></div><div><small>موعد المتابعة</small><strong>{selectedVehicle.due}</strong></div><div><small>تاريخ التسجيل</small><strong>{selectedVehicle.createdAt ? new Date(selectedVehicle.createdAt).toLocaleString("ar-OM") : "—"}</strong></div><div><small>آخر تحديث</small><strong>{selectedVehicle.updatedAt ? new Date(selectedVehicle.updatedAt).toLocaleString("ar-OM") : "—"}</strong></div>{selectedVehicle.archivedAt && <div><small>تاريخ الأرشفة</small><strong>{new Date(selectedVehicle.archivedAt).toLocaleString("ar-OM")}</strong></div>}</div><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => { setSelectedVehicle(null); openEdit(selectedVehicle); }}>تعديل البيانات</button><button type="button" className="primary-button" onClick={() => setSelectedVehicle(null)}>إغلاق</button></div></section></div>}
+      {selectedVehicle && <div className="modal-backdrop" onClick={() => setSelectedVehicle(null)}><section className="modal detail-modal" onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>تفاصيل السيارة</h2><p>{selectedVehicle.name} · {selectedVehicle.plate}</p></div><button type="button" className="close-button" onClick={() => setSelectedVehicle(null)}>×</button></div><div className="detail-grid"><div><small>الحالة</small><strong>{selectedVehicle.status}</strong></div><div><small>قراءة العداد</small><strong>{selectedVehicle.km.toLocaleString("en-US")} كم</strong></div><div><small>موعد المتابعة</small><strong>{selectedVehicle.due}</strong></div><div><small>تاريخ التسجيل</small><strong>{selectedVehicle.createdAt ? new Date(selectedVehicle.createdAt).toLocaleString("ar-OM") : "—"}</strong></div><div><small>آخر تحديث</small><strong>{selectedVehicle.updatedAt ? new Date(selectedVehicle.updatedAt).toLocaleString("ar-OM") : "—"}</strong></div>{selectedVehicle.archivedAt && <div><small>تاريخ الأرشفة</small><strong>{new Date(selectedVehicle.archivedAt).toLocaleString("ar-OM")}</strong></div>}</div><div className="modal-actions">{selectedVehicle.status !== "مؤرشفة" && <button type="button" className="cancel-button" onClick={() => { setSelectedVehicle(null); openEdit(selectedVehicle); }}>تعديل البيانات</button>}<button type="button" className="primary-button" onClick={() => setSelectedVehicle(null)}>إغلاق</button></div></section></div>}
 
       {editingVehicle && <div className="modal-backdrop" onClick={() => setEditingVehicle(null)}><form className="modal" onSubmit={saveVehicle} onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>تعديل بيانات السيارة</h2><p>سيتم حفظ التعديلات في قاعدة البيانات.</p></div><button type="button" className="close-button" onClick={() => setEditingVehicle(null)}>×</button></div><label>اسم السيارة وطرازها<input autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} required/></label><label>رقم اللوحة<input value={editPlate} onChange={(e) => setEditPlate(e.target.value)} required/></label><label>الحالة<select value={editStatus} onChange={(e) => setEditStatus(e.target.value as VehicleStatus)}><option value="متاحة">متاحة</option><option value="مؤجرة">مؤجرة</option><option value="صيانة">صيانة</option></select></label><label>قراءة العداد بالكيلومتر<input type="number" min="0" step="1" value={editKm} onChange={(e) => setEditKm(e.target.value)} required/></label><label>موعد المتابعة<input type="date" value={editDue} onChange={(e) => setEditDue(e.target.value)}/></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setEditingVehicle(null)}>إلغاء</button><button className="primary-button" type="submit"><CheckCircle2 size={16}/> حفظ التعديلات</button></div></form></div>}
     </div>
