@@ -2,17 +2,37 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Activity, Bell, CalendarClock, CarFront, CheckCircle2, ChevronLeft,
   ClipboardList, Clock3, FileText, Gauge, LayoutDashboard, Menu,
-  MessageCircle, Plus, Search, Settings, Users, Wrench
+  MessageCircle, Plus, Search, Settings, Users, Wrench, Pencil, Archive
 } from "lucide-react";
 
 type VehicleStatus = "متاحة" | "مؤجرة" | "صيانة";
 type Vehicle = { id: string; plate: string; name: string; status: VehicleStatus; km: number; due: string };
+
+type ApiVehicle = {
+  id: string;
+  plateNumber: string;
+  name: string;
+  status: string;
+  odometerKm: number | string;
+  dueAt: string | null;
+};
 
 const tasks = [
   { time: "09:00", title: "متابعة موعد تسليم السيارة", detail: "شانجان السفن · م س 1234", state: "مستحق الآن" },
   { time: "10:30", title: "الاتصال بالعميل لتأكيد الاستلام", detail: "ملف العميل #C-104", state: "قادم" },
   { time: "12:00", title: "متابعة صيانة دورية", detail: "إم جي 5 · م س 3091", state: "قادم" }
 ];
+
+function mapVehicle(row: ApiVehicle): Vehicle {
+  return {
+    id: row.id,
+    plate: row.plateNumber,
+    name: row.name,
+    status: row.status === "rented" ? "مؤجرة" : row.status === "maintenance" ? "صيانة" : "متاحة",
+    km: Number(row.odometerKm),
+    due: row.dueAt ?? "—"
+  };
+}
 
 function App() {
   const [active, setActive] = useState("نظرة عامة");
@@ -23,20 +43,26 @@ function App() {
   const [showAdd, setShowAdd] = useState(false);
   const [newPlate, setNewPlate] = useState("");
   const [newName, setNewName] = useState("");
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [editPlate, setEditPlate] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editStatus, setEditStatus] = useState<VehicleStatus>("متاحة");
+  const [editKm, setEditKm] = useState("0");
+  const [editDue, setEditDue] = useState("");
 
   useEffect(() => {
     let mounted = true;
     fetch("/api/vehicles").then(async (response) => {
       if (!response.ok) throw new Error("تعذر تحميل السيارات من قاعدة البيانات.");
       const result = await response.json();
-      return result.data as Array<{id:string;plateNumber:string;name:string;status:string;odometerKm:number|string;dueAt:string|null}>;
+      return result.data as ApiVehicle[];
     }).then((rows) => {
       if (!mounted) return;
-      setVehicles(rows.map((row) => ({id:row.id,plate:row.plateNumber,name:row.name,status:row.status==="rented"?"مؤجرة":row.status==="maintenance"?"صيانة":"متاحة",km:Number(row.odometerKm),due:row.dueAt??"—"})));
+      setVehicles(rows.map(mapVehicle));
       setVehiclesError("");
-    }).catch((error:Error) => {if(mounted)setVehiclesError(error.message);})
-      .finally(() => {if(mounted)setVehiclesLoading(false);});
-    return () => {mounted=false;};
+    }).catch((error: Error) => { if (mounted) setVehiclesError(error.message); })
+      .finally(() => { if (mounted) setVehiclesLoading(false); });
+    return () => { mounted = false; };
   }, []);
 
   const filteredVehicles = useMemo(() => vehicles.filter((vehicle) =>
@@ -50,9 +76,72 @@ function App() {
   function addVehicle(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!newPlate.trim() || !newName.trim()) return;
-    fetch("/api/vehicles",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({plateNumber:newPlate.trim(),name:newName.trim(),odometerKm:0})})
-      .then(async(response)=>{const result=await response.json();if(!response.ok)throw new Error(response.status===409?"رقم اللوحة مسجل مسبقاً.":"تعذرت إضافة السيارة.");const row=result.data;setVehicles((current)=>[{id:row.id,plate:row.plateNumber,name:row.name,status:"متاحة",km:Number(row.odometerKm),due:row.dueAt??"—"},...current]);setNewPlate("");setNewName("");setShowAdd(false);})
-      .catch((error:Error)=>setVehiclesError(error.message));
+    fetch("/api/vehicles", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ plateNumber: newPlate.trim(), name: newName.trim(), odometerKm: 0 })
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(response.status === 409 ? "رقم اللوحة مسجل مسبقاً." : "تعذرت إضافة السيارة.");
+      setVehicles((current) => [mapVehicle(result.data as ApiVehicle), ...current]);
+      setNewPlate("");
+      setNewName("");
+      setShowAdd(false);
+      setVehiclesError("");
+    }).catch((error: Error) => setVehiclesError(error.message));
+  }
+
+  function openEdit(vehicle: Vehicle) {
+    setEditingVehicle(vehicle);
+    setEditPlate(vehicle.plate);
+    setEditName(vehicle.name);
+    setEditStatus(vehicle.status);
+    setEditKm(String(vehicle.km));
+    setEditDue(vehicle.due === "—" ? "" : vehicle.due.slice(0, 10));
+    setVehiclesError("");
+  }
+
+  function saveVehicle(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingVehicle || !editPlate.trim() || !editName.trim()) return;
+    const status = editStatus === "مؤجرة" ? "rented" : editStatus === "صيانة" ? "maintenance" : "available";
+    fetch("/api/vehicles/" + editingVehicle.id, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        plateNumber: editPlate.trim(),
+        name: editName.trim(),
+        status,
+        odometerKm: Number(editKm),
+        dueAt: editDue || null
+      })
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 409) throw new Error("رقم اللوحة مستخدم في سيارة أخرى.");
+        if (response.status === 400) throw new Error("تحقق من رقم العداد وتاريخ المتابعة.");
+        throw new Error("تعذر حفظ تعديلات السيارة.");
+      }
+      const updated = mapVehicle(result.data as ApiVehicle);
+      setVehicles((current) => current.map((vehicle) => vehicle.id === updated.id ? updated : vehicle));
+      setEditingVehicle(null);
+      setVehiclesError("");
+    }).catch((error: Error) => setVehiclesError(error.message));
+  }
+
+  function archiveVehicle(vehicle: Vehicle) {
+    const confirmed = window.confirm("هل تريد أرشفة السيارة " + vehicle.name + "؟ ستختفي من قائمة الأسطول النشط مع الاحتفاظ بسجلها.");
+    if (!confirmed) return;
+    fetch("/api/vehicles/" + vehicle.id, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: "archived" })
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error("تعذرت أرشفة السيارة.");
+      setVehicles((current) => current.filter((item) => item.id !== vehicle.id));
+      setVehiclesError("");
+    }).catch((error: Error) => setVehiclesError(error.message));
   }
 
   const nav = [
@@ -94,7 +183,9 @@ function App() {
             <div className="panel fleet-panel">
               <div className="panel-heading"><div><h2>حالة الأسطول</h2><p>متابعة السيارات المسجلة وحالتها الحالية</p></div><button className="text-button" onClick={() => setActive("السيارات")}>عرض الكل <ChevronLeft size={15}/></button></div>
               <div className="table-tools"><div className="search-box"><Search size={16}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن سيارة أو لوحة..." /></div><span className="muted-count">{filteredVehicles.length} سيارات</span></div>
-              {vehiclesLoading && <div className="empty-state">جارٍ تحميل السيارات من قاعدة البيانات...</div>}{vehiclesError && <div className="empty-state">{vehiclesError}</div>}<div className="table-wrap"><table><thead><tr><th>السيارة</th><th>رقم اللوحة</th><th>الحالة</th><th>قراءة العداد</th><th>المتابعة</th></tr></thead><tbody>{filteredVehicles.map((v) => <tr key={v.id}><td><div className="vehicle-name"><div className="car-icon"><CarFront size={18}/></div><strong>{v.name}</strong></div></td><td className="plate">{v.plate}</td><td><Status status={v.status}/></td><td>{v.km.toLocaleString("en-US")} كم</td><td className="due-cell">{v.due}</td></tr>)}</tbody></table>{filteredVehicles.length === 0 && <div className="empty-state">لا توجد نتائج مطابقة للبحث.</div>}</div>
+              {vehiclesLoading && <div className="empty-state">جارٍ تحميل السيارات من قاعدة البيانات...</div>}
+              {vehiclesError && <div className="error-state" role="alert">{vehiclesError}</div>}
+              <div className="table-wrap"><table><thead><tr><th>السيارة</th><th>رقم اللوحة</th><th>الحالة</th><th>قراءة العداد</th><th>المتابعة</th><th>الإجراءات</th></tr></thead><tbody>{filteredVehicles.map((v) => <tr key={v.id}><td><div className="vehicle-name"><div className="car-icon"><CarFront size={18}/></div><strong>{v.name}</strong></div></td><td className="plate">{v.plate}</td><td><Status status={v.status}/></td><td>{v.km.toLocaleString("en-US")} كم</td><td className="due-cell">{v.due}</td><td><div className="row-actions"><button type="button" className="row-action" onClick={() => openEdit(v)} aria-label={"تعديل " + v.name} title="تعديل"><Pencil size={14}/></button><button type="button" className="row-action archive-action" onClick={() => archiveVehicle(v)} aria-label={"أرشفة " + v.name} title="أرشفة"><Archive size={14}/></button></div></td></tr>)}</tbody></table>{filteredVehicles.length === 0 && !vehiclesLoading && <div className="empty-state">لا توجد نتائج مطابقة للبحث.</div>}</div>
               <div className="demo-note">بيانات السيارات تُقرأ وتُحفظ عبر API في PostgreSQL.</div>
             </div>
 
@@ -114,6 +205,8 @@ function App() {
       </main>
 
       {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><form className="modal" onSubmit={addVehicle} onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>إضافة سيارة للأسطول</h2><p>أدخل البيانات الأساسية كبداية.</p></div><button type="button" className="close-button" onClick={() => setShowAdd(false)}>×</button></div><label>اسم السيارة وطرازها<input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="مثال: تويوتا كورولا 2025" required/></label><label>رقم اللوحة<input value={newPlate} onChange={(e) => setNewPlate(e.target.value)} placeholder="مثال: م س 1234" required/></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-button" type="submit"><Plus size={16}/> إضافة السيارة</button></div><small className="modal-note">سيتم حفظ السيارة في PostgreSQL عبر واجهة API.</small></form></div>}
+
+      {editingVehicle && <div className="modal-backdrop" onClick={() => setEditingVehicle(null)}><form className="modal" onSubmit={saveVehicle} onClick={(e) => e.stopPropagation()}><div className="modal-head"><div><h2>تعديل بيانات السيارة</h2><p>سيتم حفظ التعديلات في قاعدة البيانات.</p></div><button type="button" className="close-button" onClick={() => setEditingVehicle(null)}>×</button></div><label>اسم السيارة وطرازها<input autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} required/></label><label>رقم اللوحة<input value={editPlate} onChange={(e) => setEditPlate(e.target.value)} required/></label><label>الحالة<select value={editStatus} onChange={(e) => setEditStatus(e.target.value as VehicleStatus)}><option value="متاحة">متاحة</option><option value="مؤجرة">مؤجرة</option><option value="صيانة">صيانة</option></select></label><label>قراءة العداد بالكيلومتر<input type="number" min="0" step="1" value={editKm} onChange={(e) => setEditKm(e.target.value)} required/></label><label>موعد المتابعة<input type="date" value={editDue} onChange={(e) => setEditDue(e.target.value)}/></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setEditingVehicle(null)}>إلغاء</button><button className="primary-button" type="submit"><CheckCircle2 size={16}/> حفظ التعديلات</button></div></form></div>}
     </div>
   );
 }
