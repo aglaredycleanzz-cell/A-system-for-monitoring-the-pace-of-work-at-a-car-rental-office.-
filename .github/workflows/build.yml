@@ -38,7 +38,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: PostgreSQL migration and CRUD integration test
         run: npm run test:db
-      - name: API and PostgreSQL integration tests\n        run: npm run test:db\n      - name: TypeScript check
+      - name: API and PostgreSQL integration tests
+        run: npm run test:db
+      - name: TypeScript check
         run: npm run typecheck
       - name: Production build
         run: npm run build
